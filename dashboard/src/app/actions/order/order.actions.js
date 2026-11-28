@@ -181,6 +181,7 @@ export async function updateOrderStatus(_, { orderId, status }) {
         status,
         updatedAt: new Date(),
         ...(status === "PAID" && { settledAt: new Date() }),
+        ...(status === "CANCELLED" && { cancelledAt: new Date() }),
       },
     });
 

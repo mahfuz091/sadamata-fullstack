@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Table, Space, Button, Popconfirm, message, Switch, Tag } from "antd";
+import React, { useMemo, useState } from "react";
+import { Table, Space, Button, Popconfirm, message, Switch, Tag, Input } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
 import { useRouter } from "next/navigation";
 
@@ -16,8 +16,22 @@ export default function MerchTable({ initial = [] }) {
   const [open, setOpen] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [users, setUsers] = useState(initial);
+  const [search, setSearch] = useState("");
   const [loadingIds, setLoadingIds] = useState([]);
   const router = useRouter();
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter((u) => {
+      const phone = u.phone || u.merchantProfile?.contactPhone || "";
+      return (
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        phone.toLowerCase().includes(q)
+      );
+    });
+  }, [users, search]);
 
   const setLoadingFor = (id, val) => {
     setLoadingIds((prev) =>
@@ -167,9 +181,20 @@ export default function MerchTable({ initial = [] }) {
 
   return (
     <>
+      <div style={{ marginBottom: 12 }}>
+        <Input.Search
+          placeholder='Search by name, email or phone...'
+          allowClear
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onSearch={setSearch}
+          style={{ maxWidth: 420 }}
+          className='custom-search'
+        />
+      </div>
       <Table
         rowKey='id'
-        dataSource={users}
+        dataSource={filteredUsers}
         columns={columns}
         pagination={{ pageSize: 10 }}
       />

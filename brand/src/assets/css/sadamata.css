@@ -8028,6 +8028,7 @@ body.megamenu-popup-active .mobile-nav__content {
   border: 1px solid #e8effc;
   background: var(--commerce-white);
   padding: 20px;
+  height: 100%;
 }
 .earnings-card__title {
   color: #585d64;

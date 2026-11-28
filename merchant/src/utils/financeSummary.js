@@ -1,11 +1,18 @@
 import { prisma } from "@/lib/prisma";
-import { PayoutActor } from '@/generated/prisma';
+import { OrderStatus, PayoutActor } from '@/generated/prisma';
 
 
-// Helper: only count sales from paid orders
+// Sales count once the order is actually sold, not just paid. Keep in sync
+// with the merchant dashboard's Sales Report (PAID / SHIPPED / COMPLETED).
+const soldOrderStatuses = [
+  OrderStatus.PAID,
+  OrderStatus.SHIPPED,
+  OrderStatus.COMPLETED,
+];
+
 const paidSaleWhere = {
   orderItem: {
-    order: { status: 'PAID' },
+    order: { status: { in: soldOrderStatuses } },
   },
 };
 
@@ -104,7 +111,7 @@ export async function getBrandFinancialSummary(brandId) {
 export async function getMerchantFinancialSummary(merchantId) {
   // 1️⃣ Get all paid order items
   const paidOrderItems = await prisma.orderItem.findMany({
-    where: { order: { status: 'PAID' } },
+    where: { order: { status: { in: soldOrderStatuses } } },
     select: { id: true },
   });
   const paidOrderItemIds = paidOrderItems.map((x) => x.id);
@@ -119,7 +126,7 @@ export async function getMerchantFinancialSummary(merchantId) {
   const { startUTC, endUTC, monthStart, monthEnd } = getDhakaMonthWindowUTC();
 
   // 3️⃣ Aggregate sales, payouts, and this month's sales
-  const [salesAgg, payoutsAgg, monthAgg, monthRefundAgg] = await Promise.all([
+  const [salesAgg, payoutsAgg, monthAgg, monthRefundAgg, refundsAgg] = await Promise.all([
     prisma.sale.aggregate({
       where: saleWhere,
       _sum: {
@@ -164,17 +171,34 @@ export async function getMerchantFinancialSummary(merchantId) {
         quantity: true,
       },
     }),
+    // All-time refunds: Sale rows are never mutated when an item is returned,
+    // so their recorded earnings stay gross. Net the refunds out here.
+    prisma.refund.aggregate({
+      where: { sale: { merchantId } },
+      _sum: {
+        amount: true,
+        merchantEarning: true,
+        merchantExcessReversed: true,
+        quantity: true,
+      },
+    }),
   ]);
 
   // console.log(salesAgg, payoutsAgg, "mahfuz");
 
 
   // 4️⃣ Compute final values
-  const totalSell = Number(salesAgg._sum.total ?? 0);
-  const merchantTotalIncome = Number(salesAgg._sum.merchantEarning ?? 0);
+  const totalSell =
+    Number(salesAgg._sum.total ?? 0) - Number(refundsAgg._sum.amount ?? 0);
+  const merchantTotalIncome =
+    Number(salesAgg._sum.merchantEarning ?? 0) -
+    Number(refundsAgg._sum.merchantEarning ?? 0);
   // The above-threshold slice of merchantTotalIncome, shown as its own line.
-  const merchantExcessIncome = Number(salesAgg._sum.merchantExcessEarning ?? 0);
-  const totalProductsSold = Number(salesAgg._sum.quantity ?? 0);
+  const merchantExcessIncome =
+    Number(salesAgg._sum.merchantExcessEarning ?? 0) -
+    Number(refundsAgg._sum.merchantExcessReversed ?? 0);
+  const totalProductsSold =
+    Number(salesAgg._sum.quantity ?? 0) - Number(refundsAgg._sum.quantity ?? 0);
   const withdrawAmount = Number(payoutsAgg._sum.amount ?? 0);
   const totalAfterWithdraw = merchantTotalIncome - withdrawAmount;
 

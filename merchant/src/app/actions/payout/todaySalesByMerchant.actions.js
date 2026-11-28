@@ -53,9 +53,36 @@ export async function getTodayMerchantSalesReportFromOrders(merchantId) {
   });
 
   // === ২️⃣ আজকের "CANCELLED" অর্ডার ===
+  // cancelledAt is only written by the payment-cancel route; admin status
+  // changes only touch updatedAt, so fall back to it.
   const cancelledOrders = await prisma.order.findMany({
-    where: { status: "CANCELLED", cancelledAt: { gte: startUTC, lt: endUTC } },
+    where: {
+      status: OrderStatus.CANCELLED,
+      OR: [
+        { cancelledAt: { gte: startUTC, lt: endUTC } },
+        {
+          AND: [
+            { cancelledAt: null },
+            { updatedAt: { gte: startUTC, lt: endUTC } },
+          ],
+        },
+      ],
+    },
     select: { id: true, items: { select: { productId: true } } },
+  });
+
+  // === ২b️⃣ আজকের "RETURNED" অর্ডার ===
+  // Returns are recorded as an order status only (no Refund row), so they
+  // have to be counted separately or the tile stays at 0.
+  const returnedOrders = await prisma.order.findMany({
+    where: {
+      status: OrderStatus.RETURNED,
+      updatedAt: { gte: startUTC, lt: endUTC },
+    },
+    select: {
+      id: true,
+      items: { select: { id: true, productId: true, quantity: true } },
+    },
   });
 
   // === ৩️⃣ আজকের Refund ===
@@ -81,6 +108,9 @@ export async function getTodayMerchantSalesReportFromOrders(merchantId) {
         .flatMap((o) => o.items.map((i) => i.productId))
         .filter(Boolean),
       ...cancelledOrders
+        .flatMap((o) => o.items.map((i) => i.productId))
+        .filter(Boolean),
+      ...returnedOrders
         .flatMap((o) => o.items.map((i) => i.productId))
         .filter(Boolean),
       ...refunds.map((r) => r.orderItem.productId).filter(Boolean),
@@ -193,12 +223,14 @@ export async function getTodayMerchantSalesReportFromOrders(merchantId) {
   let refundMerchantCut = new Prisma.Decimal(0);
   let refundExcessCut = new Prisma.Decimal(0);
   let refundPlatformCut = new Prisma.Decimal(0);
+  const refundedOrderItemIds = new Set();
 
   for (const r of refunds) {
     const productId = r.orderItem.productId;
     const p = pmap.get(productId);
     if (!p || p.userId !== merchantId) continue;
 
+    refundedOrderItemIds.add(r.orderItemId);
     refundedUnits += r.quantity;
     refundTotal = refundTotal.add(r.amount);
     refundBrandCut = refundBrandCut.add(r.brandEarning);
@@ -206,6 +238,19 @@ export async function getTodayMerchantSalesReportFromOrders(merchantId) {
     refundExcessCut = refundExcessCut.add(r.merchantExcessReversed ?? 0);
     refundPlatformCut = refundPlatformCut.add(r.platformEarning);
   }
+
+  // RETURNED orders that never got a Refund row still count as returned
+  // units. Skip items already covered by a refund to avoid double counting.
+  let returnedOrderUnits = 0;
+  for (const order of returnedOrders) {
+    for (const item of order.items) {
+      const p = item.productId ? pmap.get(item.productId) : null;
+      if (!p || p.userId !== merchantId) continue;
+      if (refundedOrderItemIds.has(item.id)) continue;
+      returnedOrderUnits += item.quantity ?? 0;
+    }
+  }
+  const totalReturnedUnits = refundedUnits + returnedOrderUnits;
 
   // === নেট বিক্রি হিসাব (রিটার্ন বাদে) ===
   const netUnits = soldUnits - refundedUnits;
@@ -221,7 +266,7 @@ export async function getTodayMerchantSalesReportFromOrders(merchantId) {
     soldOrders,
     canceledOrders,
 
-    refundedUnits,
+    refundedUnits: totalReturnedUnits,
     grossRevenue: Number(grossRevenue),
     brandRoyalty: Number(brandRoyalty),
     merchantRoyalty: Number(merchantRoyalty),

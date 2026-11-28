@@ -29,32 +29,53 @@ export default async function MerchantStatsPage({ params }) {
   }
 
   // 2️⃣ Sales (merchant earnings)
-  const sales = await prisma.sale.findMany({
-    where: {
-      merchantId: userId,
-    },
-    select: {
-      total: true,
-      merchantEarning: true,
-      merchantExcessEarning: true,
-      productId: true,
-      createdAt: true,
-    },
-  });
+  // Only count orders that are actually sold, and net out refunds — Sale rows
+  // keep their gross earnings when an item is returned. This mirrors the
+  // merchant app's dashboard/analyze so all three show the same figures.
+  const [sales, refundsAgg] = await Promise.all([
+    prisma.sale.findMany({
+      where: {
+        merchantId: userId,
+        orderItem: {
+          order: { status: { in: ["PAID", "SHIPPED", "COMPLETED"] } },
+        },
+      },
+      select: {
+        total: true,
+        merchantEarning: true,
+        merchantExcessEarning: true,
+        productId: true,
+        createdAt: true,
+      },
+    }),
+    prisma.refund.aggregate({
+      where: { sale: { merchantId: userId } },
+      _sum: {
+        amount: true,
+        merchantEarning: true,
+        merchantExcessReversed: true,
+      },
+    }),
+  ]);
+
+  const refundAmount = Number(refundsAgg._sum.amount || 0);
+  const refundMerchantEarning = Number(refundsAgg._sum.merchantEarning || 0);
+  const refundMerchantExcess = Number(
+    refundsAgg._sum.merchantExcessReversed || 0
+  );
 
   const totalSales = sales.length;
 
-  const totalRevenue = sales.reduce((sum, s) => sum + Number(s.total), 0);
+  const totalRevenue =
+    sales.reduce((sum, s) => sum + Number(s.total), 0) - refundAmount;
 
-  const totalMerchantEarning = sales.reduce(
-    (sum, s) => sum + Number(s.merchantEarning),
-    0
-  );
+  const totalMerchantEarning =
+    sales.reduce((sum, s) => sum + Number(s.merchantEarning), 0) -
+    refundMerchantEarning;
 
-  const totalMerchantExcess = sales.reduce(
-    (sum, s) => sum + Number(s.merchantExcessEarning || 0),
-    0
-  );
+  const totalMerchantExcess =
+    sales.reduce((sum, s) => sum + Number(s.merchantExcessEarning || 0), 0) -
+    refundMerchantExcess;
 
   const productsWithSales = new Set(sales.map((s) => s.productId)).size;
 

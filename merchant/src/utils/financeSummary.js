@@ -56,7 +56,7 @@ export async function getBrandFinancialSummary(brandId) {
   const totalSell = sales._sum.total || 0;
   const brandTotalIncome = sales._sum.brandEarning || 0;
   const withdrawAmount = payouts._sum.amount || 0;
-   const totalProductsSold = Number(sales._sum.quantity ?? 0);
+  const totalProductsSold = Number(sales._sum.quantity ?? 0);
   const totalAfterWithdraw = brandTotalIncome - withdrawAmount;
 
   return {
@@ -65,140 +65,134 @@ export async function getBrandFinancialSummary(brandId) {
     brandTotalIncome,
     withdrawAmount,
     totalAfterWithdraw,
-    totalProductsSold
+    totalProductsSold,
   };
 }
 
-// MERCHANT total income, withdrawals, and remaining balance
-// export async function getMerchantFinancialSummary(merchantId) {
-//   const [sales, payouts, productSales] = await Promise.all([
-//     prisma.sale.aggregate({
-//       where: { ...paidSaleWhere, merchantId },
-//       _sum: { total: true, merchantEarning: true },
-//     }),
-//     prisma.payout.aggregate({
-//       where: { actor: PayoutActor.MERCHANT, merchantId },
-//       _sum: { amount: true },
-//     }),
-//     prisma.saleItem.aggregate({
-//       where: {
-//         // NOTE: relation name must match your schema; error indicates it's "Sale"
-//         Sale: {
-//           merchantId,
-//           ...paidSaleWhere, // ensure these fields belong to the Sale model
-//         },
-//       },
-//       _sum: { quantity: true }, // top-level, not inside select
-//     }),
-//   ]);
-
-//   const totalSell = sales._sum.total || 0;
-//   const merchantTotalIncome = sales._sum.merchantEarning || 0;
-//   const withdrawAmount = payouts._sum.amount || 0;
-//   const totalAfterWithdraw = merchantTotalIncome - withdrawAmount;
-//   const totalProductsSold = productSales._sum.quantity || 0;
-
-//   return {
-//     merchantId,
-//     totalSell,
-//     merchantTotalIncome,
-//     withdrawAmount,
-//     totalAfterWithdraw,
-//     totalProductsSold,
-//   };
-// }
-
+// MERCHANT total income, withdrawals, and remaining balance.
+//
+// Counts every item on a sold order (PAID / SHIPPED / COMPLETED) and excludes
+// FAILED / CANCELLED / RETURNED. When an order item has a recorded Sale row we
+// use its frozen split; otherwise (e.g. an admin-completed COD order that never
+// went through the gateway) we estimate from the product's commission snapshot.
+// Refunds are netted out so returned items on still-PAID orders do not count.
 export async function getMerchantFinancialSummary(merchantId) {
-  // 1️⃣ Get all paid order items
-  const paidOrderItems = await prisma.orderItem.findMany({
-    where: { order: { status: { in: soldOrderStatuses } } },
-    select: { id: true },
-  });
-  const paidOrderItemIds = paidOrderItems.map((x) => x.id);
-                  
-  // 2️⃣ Only match sales for this merchant + paid order items
-  const saleWhere =
-    paidOrderItemIds.length > 0
-      ? { merchantId, orderItemId: { in: paidOrderItemIds } }
-      : { merchantId, id: { in: [] } }; // no matches → 0 results
-
-  // ✅ running month window (Dhaka), recomputed on every request
   const { startUTC, endUTC, monthStart, monthEnd } = getDhakaMonthWindowUTC();
 
-  // 3️⃣ Aggregate sales, payouts, and this month's sales
-  const [salesAgg, payoutsAgg, monthAgg, monthRefundAgg, refundsAgg] = await Promise.all([
-    prisma.sale.aggregate({
-      where: saleWhere,
-      _sum: {
-        total: true,
-        merchantEarning: true,
-        merchantExcessEarning: true,
-        quantity: true,
-      },
-    }),
+  const products = await prisma.product.findMany({
+    where: { userId: merchantId },
+    select: {
+      id: true,
+      brandId: true,
+      merchantCommissionPct: true,
+      Brand: { select: { defaultMerchantPct: true } },
+    },
+  });
+  const pmap = new Map(products.map((p) => [p.id, p]));
+  const productIds = [...pmap.keys()];
+
+  const refundSum = {
+    amount: true,
+    merchantEarning: true,
+    merchantExcessReversed: true,
+    quantity: true,
+  };
+
+  const [payoutsAgg, allRefundsAgg, monthRefundsAgg] = await Promise.all([
     prisma.payout.aggregate({
       where: { actor: 'MERCHANT', merchantId },
       _sum: { amount: true },
     }),
-    prisma.sale.aggregate({
-      where: {
-        merchantId,
-        // CANCELLED / RETURNED / PENDING / FAILED orders are excluded here
-        ...paidSaleWhere,
-        createdAt: { gte: startUTC, lt: endUTC },
-      },
-      _sum: {
-        total: true,
-        merchantEarning: true,
-        merchantExcessEarning: true,
-        quantity: true,
-      },
-    }),
-    // A returned item does NOT always flip the order status — refundOrderItem()
-    // writes a Refund row and leaves the order PAID. Those have to be netted out
-    // separately or the month total still counts money that went back.
-    prisma.refund.aggregate({
-      where: {
-        sale: {
-          merchantId,
-          createdAt: { gte: startUTC, lt: endUTC },
-        },
-      },
-      _sum: {
-        amount: true,
-        merchantEarning: true,
-        merchantExcessReversed: true,
-        quantity: true,
-      },
-    }),
-    // All-time refunds: Sale rows are never mutated when an item is returned,
-    // so their recorded earnings stay gross. Net the refunds out here.
     prisma.refund.aggregate({
       where: { sale: { merchantId } },
-      _sum: {
-        amount: true,
-        merchantEarning: true,
-        merchantExcessReversed: true,
-        quantity: true,
-      },
+      _sum: refundSum,
+    }),
+    prisma.refund.aggregate({
+      where: { sale: { merchantId, createdAt: { gte: startUTC, lt: endUTC } } },
+      _sum: refundSum,
     }),
   ]);
 
-  // console.log(salesAgg, payoutsAgg, "mahfuz");
+  async function totalsForRange(extraWhere = {}) {
+    if (productIds.length === 0) {
+      return { units: 0, revenue: 0, earning: 0, excess: 0 };
+    }
 
+    const orders = await prisma.order.findMany({
+      where: {
+        status: { in: soldOrderStatuses },
+        items: { some: { productId: { in: productIds } } },
+        ...extraWhere,
+      },
+      select: {
+        items: {
+          select: {
+            productId: true,
+            unitPrice: true,
+            quantity: true,
+            Sale: {
+              select: {
+                total: true,
+                merchantEarning: true,
+                merchantExcessEarning: true,
+              },
+            },
+          },
+        },
+      },
+    });
 
-  // 4️⃣ Compute final values
-  const totalSell =
-    Number(salesAgg._sum.total ?? 0) - Number(refundsAgg._sum.amount ?? 0);
+    let units = 0;
+    let revenue = 0;
+    let earning = 0;
+    let excess = 0;
+
+    for (const order of orders) {
+      for (const item of order.items) {
+        const p = item.productId ? pmap.get(item.productId) : null;
+        if (!p) continue;
+
+        const qty = item.quantity || 0;
+        const lineTotal = Number(item.unitPrice || 0) * qty;
+
+        if (item.Sale) {
+          earning += Number(item.Sale.merchantEarning || 0);
+          excess += Number(item.Sale.merchantExcessEarning || 0);
+          revenue += Number(item.Sale.total ?? lineTotal);
+        } else {
+          const merchPct =
+            p.merchantCommissionPct ??
+            (p.brandId ? p.Brand?.defaultMerchantPct ?? 0 : 0);
+          earning += (lineTotal * Number(merchPct || 0)) / 100;
+          revenue += lineTotal;
+        }
+
+        units += qty;
+      }
+    }
+
+    return { units, revenue, earning, excess };
+  }
+
+  const all = await totalsForRange();
+  const month = await totalsForRange({
+    OR: [
+      { settledAt: { gte: startUTC, lt: endUTC } },
+      {
+        AND: [
+          { settledAt: null },
+          { createdAt: { gte: startUTC, lt: endUTC } },
+        ],
+      },
+    ],
+  });
+
   const merchantTotalIncome =
-    Number(salesAgg._sum.merchantEarning ?? 0) -
-    Number(refundsAgg._sum.merchantEarning ?? 0);
-  // The above-threshold slice of merchantTotalIncome, shown as its own line.
+    all.earning - Number(allRefundsAgg._sum.merchantEarning ?? 0);
   const merchantExcessIncome =
-    Number(salesAgg._sum.merchantExcessEarning ?? 0) -
-    Number(refundsAgg._sum.merchantExcessReversed ?? 0);
-  const totalProductsSold =
-    Number(salesAgg._sum.quantity ?? 0) - Number(refundsAgg._sum.quantity ?? 0);
+    all.excess - Number(allRefundsAgg._sum.merchantExcessReversed ?? 0);
+  const totalSell = all.revenue - Number(allRefundsAgg._sum.amount ?? 0);
+  const totalProductsSold = all.units;
   const withdrawAmount = Number(payoutsAgg._sum.amount ?? 0);
   const totalAfterWithdraw = merchantTotalIncome - withdrawAmount;
 
@@ -214,27 +208,21 @@ export async function getMerchantFinancialSummary(merchantId) {
     // ✅ running-month figures (auto-rolls to the next month, no selection)
     //    net of cancelled/returned orders AND of refunds on still-PAID orders
     currentMonthSales:
-      Number(monthAgg._sum.total ?? 0) - Number(monthRefundAgg._sum.amount ?? 0),
+      month.revenue - Number(monthRefundsAgg._sum.amount ?? 0),
     currentMonthEarning:
-      Number(monthAgg._sum.merchantEarning ?? 0) -
-      Number(monthRefundAgg._sum.merchantEarning ?? 0),
+      month.earning - Number(monthRefundsAgg._sum.merchantEarning ?? 0),
     currentMonthExcessEarning:
-      Number(monthAgg._sum.merchantExcessEarning ?? 0) -
-      Number(monthRefundAgg._sum.merchantExcessReversed ?? 0),
+      month.excess - Number(monthRefundsAgg._sum.merchantExcessReversed ?? 0),
     currentMonthUnits:
-      Number(monthAgg._sum.quantity ?? 0) -
-      Number(monthRefundAgg._sum.quantity ?? 0),
+      month.units - Number(monthRefundsAgg._sum.quantity ?? 0),
 
     // kept separate so the UI can show the deduction if it ever needs to
-    currentMonthGrossSales: Number(monthAgg._sum.total ?? 0),
-    currentMonthRefunded: Number(monthRefundAgg._sum.amount ?? 0),
+    currentMonthGrossSales: month.revenue,
+    currentMonthRefunded: Number(monthRefundsAgg._sum.amount ?? 0),
     currentMonthStart: monthStart.toISOString(),
     currentMonthEnd: monthEnd.toISOString(),
   };
 }
-
-
-
 
 
 

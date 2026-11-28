@@ -59,7 +59,7 @@ const DashboardMain = ({
         label: "Yesterday",
         date: salesReport.yesterday?.label || "",
         count: salesReport.yesterday?.soldUnits || 0,
-        money: `৳${(salesReport.yesterday?.merchantRoyalty || 0).toFixed(2)}`,
+        money: `৳${(salesReport.yesterday?.netMerchantRoyalty || 0).toFixed(2)}`,
         orders: `${salesReport.yesterday?.soldUnits || 0}-${
           salesReport.yesterday?.canceledOrders || 0
         } (${salesReport.yesterday?.refundedUnits || 0})`,
@@ -69,7 +69,7 @@ const DashboardMain = ({
         label: "Last 7 Days",
         date: salesReport.last7?.label || "",
         count: salesReport.last7?.soldUnits || 0,
-        money: `৳${(salesReport.last7?.merchantRoyalty || 0).toFixed(2)}`,
+        money: `৳${(salesReport.last7?.netMerchantRoyalty || 0).toFixed(2)}`,
         orders: `${salesReport.last7?.soldUnits || 0}-${
           salesReport.last7?.canceledOrders || 0
         } (${salesReport.last7?.refundedUnits || 0})`,
@@ -79,7 +79,7 @@ const DashboardMain = ({
         label: "This Month",
         date: salesReport.thisMonth?.label || "",
         count: salesReport.thisMonth?.soldUnits || 0,
-        money: `৳${(salesReport.thisMonth?.merchantRoyalty || 0).toFixed(2)}`,
+        money: `৳${(salesReport.thisMonth?.netMerchantRoyalty || 0).toFixed(2)}`,
         orders: `${salesReport.thisMonth?.soldUnits || 0}-${
           salesReport.thisMonth?.canceledOrders || 0
         } (${salesReport.thisMonth?.refundedUnits || 0})`,
@@ -89,7 +89,7 @@ const DashboardMain = ({
         label: "Previous Month",
         date: salesReport.prevMonth?.label || "",
         count: salesReport.prevMonth?.soldUnits || 0,
-        money: `৳${(salesReport.prevMonth?.merchantRoyalty || 0).toFixed(2)}`,
+        money: `৳${(salesReport.prevMonth?.netMerchantRoyalty || 0).toFixed(2)}`,
         orders: `${salesReport.prevMonth?.soldUnits || 0}-${
           salesReport.prevMonth?.canceledOrders || 0
         } (${salesReport.prevMonth?.refundedUnits || 0})`,
@@ -99,7 +99,7 @@ const DashboardMain = ({
         label: "All Time",
         date: salesReport.allTime?.label || "",
         count: salesReport.allTime?.soldUnits || 0,
-        money: `৳${(salesReport.allTime?.merchantRoyalty || 0).toFixed(2)}`,
+        money: `৳${(salesReport.allTime?.netMerchantRoyalty || 0).toFixed(2)}`,
         orders: `${salesReport.allTime?.soldUnits || 0}-${
           salesReport.allTime?.canceledOrders || 0
         } (${salesReport.allTime?.refundedUnits || 0})`,

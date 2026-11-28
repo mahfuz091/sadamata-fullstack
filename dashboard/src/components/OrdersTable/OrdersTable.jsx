@@ -48,7 +48,13 @@ function debounce(fn, delay = 250) {
   };
 }
 
-export default function OrdersTable({ initial = [], meta, filters = {} }) {
+export default function OrdersTable({
+  initial = [],
+  meta,
+  filters = {},
+  merchants = [],
+  brands = [],
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -68,6 +74,8 @@ export default function OrdersTable({ initial = [], meta, filters = {} }) {
     const to = filters?.to ? dayjs(filters.to) : null;
     return from && to ? [from, to] : null;
   });
+  const [merchantId, setMerchantId] = useState(filters?.merchantId || null);
+  const [brandId, setBrandId] = useState(filters?.brandId || null);
 
   useEffect(() => setOrders(initial), [initial]);
 
@@ -83,7 +91,14 @@ export default function OrdersTable({ initial = [], meta, filters = {} }) {
       else params.set(k, String(v));
     });
 
-    if ("status" in patch || "q" in patch || "from" in patch || "to" in patch) {
+    if (
+      "status" in patch ||
+      "q" in patch ||
+      "from" in patch ||
+      "to" in patch ||
+      "merchantId" in patch ||
+      "brandId" in patch
+    ) {
       params.set("page", "1");
     }
 
@@ -206,6 +221,36 @@ export default function OrdersTable({ initial = [], meta, filters = {} }) {
           ))}
         </Select>
 
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp='label'
+          placeholder='Merchant'
+          style={{ width: 220 }}
+          value={merchantId || undefined}
+          onChange={(val) => {
+            const v = val || null;
+            setMerchantId(v);
+            setQueryParams({ merchantId: v });
+          }}
+          options={merchants.map((m) => ({ value: m.id, label: m.name }))}
+        />
+
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp='label'
+          placeholder='Brand'
+          style={{ width: 220 }}
+          value={brandId || undefined}
+          onChange={(val) => {
+            const v = val || null;
+            setBrandId(v);
+            setQueryParams({ brandId: v });
+          }}
+          options={brands.map((b) => ({ value: b.id, label: b.name }))}
+        />
+
         <RangePicker
           value={range || undefined}
           onChange={(vals) => {
@@ -246,7 +291,16 @@ export default function OrdersTable({ initial = [], meta, filters = {} }) {
             setStatus(null);
             setQ("");
             setRange(null);
-            setQueryParams({ status: null, q: null, from: null, to: null });
+            setMerchantId(null);
+            setBrandId(null);
+            setQueryParams({
+              status: null,
+              q: null,
+              from: null,
+              to: null,
+              merchantId: null,
+              brandId: null,
+            });
           }}
         >
           Reset

@@ -50,7 +50,9 @@ export async function getMerchantProductSalesSummary({
         isActive: true,
         updatedAt: true,
         brandName: true,
-        Brand: { select: { id: true, name: true } },
+        brandId: true,
+        merchantCommissionPct: true,
+        Brand: { select: { id: true, name: true, defaultMerchantPct: true } },
         variants: {
   select: {
     frontImg: true,
@@ -78,38 +80,58 @@ export async function getMerchantProductSalesSummary({
   // Build date filter once
   const orderDateFilter = buildDateRange(dateFrom, dateTo);
 
-  // Fetch PAID sales rows (no groupBy) and reduce in JS
-  const saleRows = await prisma.sale.findMany({
+  // Fetch sold order items (PAID / SHIPPED / COMPLETED) and reduce in JS.
+  // Use the recorded Sale split when present; otherwise estimate from the
+  // product's commission snapshot so admin-completed (unsettled) orders count.
+  const soldItems = await prisma.orderItem.findMany({
     where: {
       productId: { in: ids },
-      orderItem: {
-        order: {
-          status: { in: [OrderStatus.PAID, OrderStatus.SHIPPED, OrderStatus.COMPLETED] }, 
-          ...(orderDateFilter ? { createdAt: orderDateFilter } : {}),
-        },
+      order: {
+        status: { in: [OrderStatus.PAID, OrderStatus.SHIPPED, OrderStatus.COMPLETED] },
+        ...(orderDateFilter ? { createdAt: orderDateFilter } : {}),
       },
     },
     select: {
       productId: true,
       quantity: true,
-      total: true,
-      merchantEarning: true,
-      merchantExcessEarning: true,
+      unitPrice: true,
+      Sale: {
+        select: {
+          total: true,
+          merchantEarning: true,
+          merchantExcessEarning: true,
+        },
+      },
     },
   });
 
+  const productMap = new Map(products.map((p) => [p.id, p]));
+
   const paidMap = new Map(); // productId -> { purchasedQty, revenue, royalties }
-  for (const r of saleRows) {
+  for (const r of soldItems) {
     const cur = paidMap.get(r.productId) || {
       purchasedQty: 0,
       revenue: 0,
       royalties: 0,
       excessRoyalties: 0,
     };
-    cur.purchasedQty += r.quantity || 0;
-    cur.revenue += Number(r.total || 0);
-    cur.royalties += Number(r.merchantEarning || 0);
-    cur.excessRoyalties += Number(r.merchantExcessEarning || 0);
+    const qty = r.quantity || 0;
+    const lineTotal = Number(r.unitPrice || 0) * qty;
+
+    if (r.Sale) {
+      cur.revenue += Number(r.Sale.total ?? lineTotal);
+      cur.royalties += Number(r.Sale.merchantEarning || 0);
+      cur.excessRoyalties += Number(r.Sale.merchantExcessEarning || 0);
+    } else {
+      const p = productMap.get(r.productId);
+      const merchPct =
+        p?.merchantCommissionPct ??
+        (p?.brandId ? p?.Brand?.defaultMerchantPct ?? 0 : 0);
+      cur.revenue += lineTotal;
+      cur.royalties += (lineTotal * Number(merchPct || 0)) / 100;
+    }
+
+    cur.purchasedQty += qty;
     paidMap.set(r.productId, cur);
   }
 

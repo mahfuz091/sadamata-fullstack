@@ -95,9 +95,11 @@ export async function getOrders(arg1 = null, arg2 = {}) {
       q = "",
       from = null, // "YYYY-MM-DD"
       to = null, // "YYYY-MM-DD"
+      merchantId = null,
+      brandId = null,
     } = filters;
 
-    console.log("filters", { status, from, to, q, page, pageSize });
+    console.log("filters", { status, from, to, q, merchantId, brandId, page, pageSize });
 
     const safePage = Math.max(Number(page) || 1, 1);
     const take = Math.min(Math.max(Number(pageSize) || 10, 1), 100);
@@ -107,6 +109,23 @@ export async function getOrders(arg1 = null, arg2 = {}) {
 
     // ✅ STATUS FILTER
     if (status) where.status = status;
+
+    // ✅ MERCHANT / BRAND FILTER
+    // Orders only link to a merchant/brand through the products in their items
+    // (OrderItem.productId → Product.userId / brandId). Resolve the matching
+    // product ids first, then require at least one such item.
+    if (merchantId || brandId) {
+      const products = await prisma.product.findMany({
+        where: {
+          ...(merchantId ? { userId: merchantId } : {}),
+          ...(brandId ? { brandId } : {}),
+        },
+        select: { id: true },
+      });
+      where.items = {
+        some: { productId: { in: products.map((p) => p.id) } },
+      };
+    }
 
     // ✅ DATE RANGE FILTER (createdAt)
     if (from || to) {

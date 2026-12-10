@@ -35,10 +35,14 @@ if [ "$OLD" = "$NEW" ]; then
   exit 0
 fi
 
-# Every top-level directory that has a package.json is an app.
+# Every top-level directory that has a package.json is an app, except mobile/,
+# which is an Expo client (not a PM2/Next.js server app).
 discover_apps() {
   for d in */; do
     d="${d%/}"
+    if [ "$d" = "mobile" ]; then
+      continue
+    fi
     if [ -f "$d/package.json" ]; then
       echo "$d"
     fi

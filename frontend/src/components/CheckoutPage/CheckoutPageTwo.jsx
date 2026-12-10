@@ -737,10 +737,11 @@ const [guestZip, setGuestZip] = useState("");
                       onChange={() => setPayOption("PARTIAL")}
                     />
                     <span>
-                      Pay {partialPercent}% now — ৳
+                      Pay ৳
                       {(Math.round(summary.grandTotal * partialPercent) / 100).toFixed(
                         2
-                      )}
+                      )}{" "}
+                      now ({partialPercent}%)
                     </span>
                   </label>
                   {payOption === "PARTIAL" && (

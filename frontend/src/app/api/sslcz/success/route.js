@@ -24,8 +24,9 @@ async function parseIncoming(req) {
 
   const tranId = String(v.tran_id || qpTran || "");
   const orderIdRaw = v.value_a ?? qpValA ?? null;
+  const mobile = url.searchParams.get("m") === "1";
 
-  return { v, payload, tranId, orderIdRaw };
+  return { v, payload, tranId, orderIdRaw, mobile };
 }
 
 export async function GET(req) { return handleSuccess(req); }
@@ -33,7 +34,7 @@ export async function POST(req) { return handleSuccess(req); }
 
 async function handleSuccess(req) {
   try {
-    const { v, payload: p, tranId, orderIdRaw } = await parseIncoming(req);
+    const { v, payload: p, tranId, orderIdRaw, mobile } = await parseIncoming(req);
     let orderId = Number(orderIdRaw || 0);
 
     if (!tranId) {
@@ -73,6 +74,13 @@ async function handleSuccess(req) {
           },
         },
       });
+
+      if (mobile) {
+        return NextResponse.redirect(
+          `sadamata://payment/failed?reason=validation_failed&tran=${encodeURIComponent(tranId)}`,
+          { status: 303 },
+        );
+      }
 
       const base = process.env.APP_BASE_URL || req.nextUrl.origin;
       return NextResponse.redirect(
@@ -119,6 +127,14 @@ async function handleSuccess(req) {
     // Receipt to the buyer. Awaited so the mail is queued before the redirect,
     // but it resolves to a result object instead of throwing on SMTP failure.
     await sendOrderConfirmation(orderId);
+
+    // The app opens the gateway in an auth session and catches this deep link.
+    if (mobile) {
+      return NextResponse.redirect(
+        `sadamata://payment/success?tran=${encodeURIComponent(tranId)}`,
+        { status: 303 },
+      );
+    }
 
     // Absolute redirect URL (fixes middleware error)
     const base = process.env.APP_BASE_URL || req.nextUrl.origin;

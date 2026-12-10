@@ -1,28 +1,12 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma"; // adjust path
 import { attachPreviewUrl } from "@/lib/attachPreviewUrl.js";
+import { getClientIp, isRateLimited } from "@/lib/rateLimit";
 
 const TAKE_PRODUCTS = 5;
 const TAKE_CATEGORIES = 4;
 const TAKE_BRANDS = 4;
 const TAKE_QUERIES = 6;
-
-// Simple in-memory rate limiter: max 10 req/10s per IP
-const rateLimitMap = new Map();
-const RATE_WINDOW_MS = 10_000;
-const RATE_MAX = 10;
-
-function isRateLimited(ip) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(ip) ?? { count: 0, start: now };
-  if (now - entry.start > RATE_WINDOW_MS) {
-    rateLimitMap.set(ip, { count: 1, start: now });
-    return false;
-  }
-  entry.count += 1;
-  rateLimitMap.set(ip, entry);
-  return entry.count > RATE_MAX;
-}
 
 const norm = (s) => (s || "").trim().replace(/\s+/g, " ");
 
@@ -55,12 +39,9 @@ const buildQOr = (qq) => {
 const BASE = process.env.NEXT_PUBLIC_MERCH_URL?.replace(/\/$/, "") || "";
 
 export async function GET(req) {
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown";
+  const ip = getClientIp(req);
 
-  if (isRateLimited(ip)) {
+  if (isRateLimited(ip, { max: 10, windowMs: 10_000 })) {
     return NextResponse.json(
       { queries: [], categories: [], brands: [], products: [] },
       { status: 429 }

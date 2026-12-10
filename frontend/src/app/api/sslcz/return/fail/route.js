@@ -11,6 +11,14 @@ export async function POST(req) {
       data: { status: "FAILED" },
     });
   }
+
+  if (new URL(req.url).searchParams.get("m") === "1") {
+    return NextResponse.redirect(
+      `sadamata://payment/failed?tran=${encodeURIComponent(tranId)}`,
+      { status: 303 }
+    );
+  }
+
   return NextResponse.redirect(
     new URL(`/payment-failed?tran_id=${tranId}`, req.url)
   );

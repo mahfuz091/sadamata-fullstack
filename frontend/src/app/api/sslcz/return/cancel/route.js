@@ -11,6 +11,14 @@ export async function POST(req) {
       data: { status: "CANCELLED", cancelledAt: new Date() },
     });
   }
+
+  if (new URL(req.url).searchParams.get("m") === "1") {
+    return NextResponse.redirect(
+      `sadamata://payment/cancelled?tran=${encodeURIComponent(tranId)}`,
+      { status: 303 }
+    );
+  }
+
   return NextResponse.redirect(
     new URL(`/payment-cancelled?tran_id=${tranId}`, req.url)
   );

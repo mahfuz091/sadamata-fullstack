@@ -3,71 +3,18 @@
 import prisma from "@/lib/prisma";
 import { AuthError } from "next-auth";
 import bcrypt from "bcryptjs"; // for hashing passwords
-import { signIn, signOut, auth } from "@/auth";
+import { signIn, signOut } from "@/auth";
+import { createUser } from "@/lib/credentials";
 
-import { revalidatePath } from "next/cache";
-import { sendSignupEmails } from "@/lib/signupMail";
-const toLower = (v) => (v ? v.toLowerCase() : null);
 export async function registerUser(prevState, formData) {
   try {
-    const name = (formData.get("name") || "").toString().trim();
-    const email = (formData.get("email") || "").toString().trim() || null;
-    const phone = (formData.get("phone") || "").toString().trim() || null;
-    const password = (formData.get("password") || "").toString();
-    const confirmPassword = (formData.get("confirmPassword") || "").toString();
-    let role = (
-      (formData.get("role") || "USER").toString() || "USER"
-    ).toUpperCase();
-
-    // The role is submitted with the signup form, so it is filtered here:
-    // without this anyone could register themselves as ADMIN.
-    const SELF_SIGNUP_ROLES = ["USER", "BRAND", "MERCH"];
-    if (!SELF_SIGNUP_ROLES.includes(role)) role = "USER";
-
-    if (!name || !password || !confirmPassword || (!email && !phone)) {
-      return { success: false, message: "All fields are required" };
-    }
-    if (password !== confirmPassword) {
-      return { success: false, message: "Passwords do not match." };
-    }
-
-    // Uniqueness check
-    let existingUser = null;
-    if (email) {
-      existingUser = await prisma.user.findUnique({
-        where: { email: toLower(email) },
-      });
-    } else if (phone) {
-      existingUser = await prisma.user.findUnique({ where: { phone } });
-    }
-    if (existingUser) {
-      return { success: false, message: "Email or phone already taken" };
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Activation logic
-    let isActive = true;
-    if (role === "BRAND" || role === "MERCH") {
-      isActive = false;
-    }
-
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email: toLower(email),
-        phone,
-        password: hashedPassword,
-        role,
-        isActive,
-      },
-    });
-
-    sendSignupEmails({
-      email: user.email,
-      name: user.name,
-      portal: "shop",
-      loginPath: "/login",
+    const user = await createUser({
+      name: formData.get("name"),
+      email: formData.get("email"),
+      phone: formData.get("phone"),
+      password: formData.get("password"),
+      confirmPassword: formData.get("confirmPassword"),
+      role: formData.get("role"),
     });
 
     return { success: true, user, message: "Registration successful" };

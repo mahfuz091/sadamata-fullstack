@@ -3934,3 +3934,87 @@ button.profileImageButton img {
   font-size: 13px;
   line-height: 1.4;
 }
+
+/* ===========================================================
+   Category nav: when the row doesn't fit, show one tab row with
+   the remaining categories in a 3-dot menu.
+   =========================================================== */
+@media (max-width: 1599.98px) {
+  .main-header__bottom {
+    overflow: visible;
+  }
+}
+
+.main-header__bottom:has(.main-header__nav--compact) {
+  overflow: visible;
+}
+
+.main-header__nav.main-header__nav--compact {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.main-header__nav--compact .main-menu__list {
+  display: flex !important;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 20px;
+}
+
+.main-header__nav--compact .main-menu__list > li {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.main-header__nav--compact .main-menu__list > li + li {
+  margin-left: 0;
+}
+
+.main-header__nav--compact .main-menu__list > li.is-overflow {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.nav-more {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.nav-more__btn {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  color: var(--commerce-white);
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.nav-more__btn:hover,
+.nav-more__btn[aria-expanded="true"] {
+  color: var(--commerce-base);
+}
+
+.nav-more__dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.nav-more__dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.nav-more__menu {
+  width: 200px;
+  max-height: 70vh;
+  overflow-y: auto;
+}

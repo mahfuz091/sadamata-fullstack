@@ -9,6 +9,7 @@ import Link from "next/link";
 import { logOut } from "@/app/actions/auth.actions";
 import useScrollUp from "@/hooks/useScrollUp";
 import SearchBar from "./SearchBar";
+import CategoryNav from "./CategoryNav";
 const options = [
   { value: "chocolate", label: "All Categories" },
   { value: "strawberry", label: "All Categories" },
@@ -303,22 +304,7 @@ const Header = ({ session, categories, profileImageUrl }) => {
       </div>
       <div className='main-header__bottom'>
         <div className='container-fluid'>
-          <nav className='main-header__nav main-menu'>
-            <ul className='main-menu__list'>
-              {categories.map((category) => (
-                <li key={category.id}>
-                  <Link
-                    href='/categories/[slug]'
-                    as={`/categories/${category.slug}`}
-                    prefetch={false}
-                    className='main-menu__list__item'
-                  >
-                    {category.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <CategoryNav categories={categories} />
         </div>
       </div>
     </header>

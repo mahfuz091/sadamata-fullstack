@@ -4000,16 +4000,16 @@ button.profileImageButton img {
   color: var(--commerce-base);
 }
 
-.nav-more__dots {
+.nav-more__bars {
   display: inline-flex;
-  align-items: center;
+  flex-direction: column;
   gap: 3px;
 }
 
-.nav-more__dots > span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
+.nav-more__bars > span {
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
   background: currentColor;
 }
 

@@ -83,7 +83,7 @@ export default function CategoryNav({ categories }) {
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            <span className='nav-more__dots' aria-hidden='true'>
+            <span className='nav-more__bars' aria-hidden='true'>
               <span></span>
               <span></span>
               <span></span>
